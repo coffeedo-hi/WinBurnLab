@@ -44,8 +44,9 @@ public partial class SummaryWindow : Window
                 _ => StatusTone.Warning
             };
 
-            int totalMinutes = (int)Math.Floor(summary.Elapsed.TotalMinutes);
-            ElapsedText = $"{totalMinutes:00}:{summary.Elapsed.Seconds:00}";
+            ElapsedText = summary.Elapsed.TotalHours >= 1.0
+                ? $"{(int)summary.Elapsed.TotalHours:D2}:{summary.Elapsed.Minutes:D2}:{summary.Elapsed.Seconds:D2}"
+                : $"{summary.Elapsed.Minutes:D2}:{summary.Elapsed.Seconds:D2}";
 
             PeakCpuTempText = summary.PeakCpuTempC.HasValue ? $"{summary.PeakCpuTempC.Value:F1}°C" : "N/A";
             PeakCpuPowerText = summary.PeakCpuPowerW.HasValue ? $"{summary.PeakCpuPowerW.Value:F1} W" : "N/A";

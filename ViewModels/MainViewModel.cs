@@ -105,8 +105,12 @@ public sealed class MainViewModel : ObservableObject
     private bool _isRunning;
 
     private bool _runCpu = true;
-    private bool _runGpu = true;
+    private bool _runGpu;
     private bool _runRam = true;
+    private bool _isRamStressActive;
+    private double _ramTestProgressPercent;
+    private string _ramTestPhaseText = "待機";
+    private string _ramTestPassDisplay = "未執行";
     private GpuAdapterInfo? _selectedGpu;
     private int _cpuThreadCount;
     private int _ramTargetPercent = 75;
@@ -226,8 +230,13 @@ public sealed class MainViewModel : ObservableObject
 
         if (AvailableGpus.Count > 0)
         {
+            _runGpu = true;
             _selectedGpu = AvailableGpus[0];
             _monitorService.SetSelectedGpu(_selectedGpu.RawName);
+        }
+        else
+        {
+            _runGpu = false;
         }
 
         // Configure LiveCharts2 series and axes
@@ -360,6 +369,8 @@ public sealed class MainViewModel : ObservableObject
     }
 
     public ObservableCollection<GpuAdapterInfo> AvailableGpus { get; }
+
+    public bool HasHardwareGpu => AvailableGpus.Count > 0;
 
     public GpuAdapterInfo? SelectedGpu
     {
@@ -642,6 +653,30 @@ public sealed class MainViewModel : ObservableObject
         private set => SetProperty(ref _ramStatusText, value);
     }
 
+    public bool IsRamStressActive
+    {
+        get => _isRamStressActive;
+        private set => SetProperty(ref _isRamStressActive, value);
+    }
+
+    public double RamTestProgressPercent
+    {
+        get => _ramTestProgressPercent;
+        private set => SetProperty(ref _ramTestProgressPercent, value);
+    }
+
+    public string RamTestPhaseText
+    {
+        get => _ramTestPhaseText;
+        private set => SetProperty(ref _ramTestPhaseText, value);
+    }
+
+    public string RamTestPassDisplay
+    {
+        get => _ramTestPassDisplay;
+        private set => SetProperty(ref _ramTestPassDisplay, value);
+    }
+
     // Sensor Warning Banner
     public bool ShowTempWarningBanner
     {
@@ -893,11 +928,11 @@ public sealed class MainViewModel : ObservableObject
         return _activeRunTask ?? Task.CompletedTask;
     }
 
-    public void Shutdown()
+    public bool Shutdown()
     {
         if (Interlocked.Exchange(ref _isShutdown, 1) != 0)
         {
-            return;
+            return true;
         }
 
         _monitorService.OnSnapshotUpdated -= OnMonitorSnapshotUpdated;
@@ -922,11 +957,12 @@ public sealed class MainViewModel : ObservableObject
         {
         }
 
+        bool completed = true;
         if (runTask is { IsCompleted: false })
         {
             try
             {
-                runTask.Wait(TimeSpan.FromSeconds(3));
+                completed = runTask.Wait(TimeSpan.FromSeconds(3));
             }
             catch
             {
@@ -942,6 +978,8 @@ public sealed class MainViewModel : ObservableObject
         {
             // Swallow disposal failures during app close
         }
+
+        return completed;
     }
 
     private void ExecuteStartStop()
@@ -1064,6 +1102,10 @@ public sealed class MainViewModel : ObservableObject
 
             RamErrorCount = 0;
             RamStatusText = string.Empty;
+            IsRamStressActive = config.RunRam;
+            RamTestProgressPercent = 0;
+            RamTestPhaseText = config.RunRam ? "準備配置..." : "待機";
+            RamTestPassDisplay = config.RunRam ? "第 1 輪 · 0%" : "未執行";
             CpuPeakTempDisplay = latest?.CpuTemperatureC is double ct ? $"Peak {ct:F1}°C" : "Peak N/A";
             GpuPeakTempDisplay = latest?.GpuTemperatureC is double gt ? $"Peak {gt:F1}°C" : "Peak N/A";
             SsdPeakTempDisplay = "Peak N/A";
@@ -1079,20 +1121,21 @@ public sealed class MainViewModel : ObservableObject
     private async Task RunSessionAsync(StressConfig config, CancellationTokenSource cts, long runId, TimeSpan totalDuration)
     {
         var stopwatch = Stopwatch.StartNew();
-        var tasks = new List<Task>();
+        var stressTasks = new List<Task>();
+        Task timerTask = Task.CompletedTask;
         string? gpuErrorMessage = null;
 
         try
         {
             var token = cts.Token;
 
-            tasks.Add(config.InfiniteLoop
+            timerTask = config.InfiniteLoop
                 ? RunElapsedTimerAsync(stopwatch, token)
-                : RunCountdownAsync(totalDuration, stopwatch, token));
+                : RunCountdownAsync(totalDuration, stopwatch, token);
 
             if (config.RunCpu)
             {
-                tasks.Add(Task.Run(async () =>
+                stressTasks.Add(Task.Run(async () =>
                 {
                     try
                     {
@@ -1106,7 +1149,7 @@ public sealed class MainViewModel : ObservableObject
 
             if (config.RunGpu)
             {
-                tasks.Add(Task.Run(async () =>
+                stressTasks.Add(Task.Run(async () =>
                 {
                     try
                     {
@@ -1115,7 +1158,7 @@ public sealed class MainViewModel : ObservableObject
                             token,
                             err =>
                             {
-                                gpuErrorMessage = err;
+                                Volatile.Write(ref gpuErrorMessage, err);
                                 DispatchToUi(() =>
                                 {
                                     if (Interlocked.CompareExchange(ref _isShutdown, 0, 0) == 0)
@@ -1133,7 +1176,7 @@ public sealed class MainViewModel : ObservableObject
 
             if (config.RunRam)
             {
-                tasks.Add(Task.Run(async () =>
+                stressTasks.Add(Task.Run(async () =>
                 {
                     try
                     {
@@ -1141,7 +1184,30 @@ public sealed class MainViewModel : ObservableObject
                             config.RamTargetPercent,
                             token,
                             onErrorDetected: count => HandleRamError(count),
-                            onStatusChanged: status => DispatchToUi(() => RamStatusText = status))
+                            onStatusChanged: status => DispatchToUi(() =>
+                            {
+                                if (runId == Volatile.Read(ref _runGeneration))
+                                {
+                                    RamStatusText = status;
+                                }
+                            }),
+                            onProgress: progress => DispatchToUi(() =>
+                            {
+                                if (runId != Volatile.Read(ref _runGeneration))
+                                {
+                                    return;
+                                }
+                                IsRamStressActive = progress.IsActive;
+                                RamTestProgressPercent = Math.Clamp(progress.ProgressPercent, 0, 100);
+                                RamTestPhaseText = progress.PhaseText;
+                                RamTestPassDisplay = progress.IsActive
+                                    ? $"第 {progress.CompletedPasses + 1} 輪 · {RamTestProgressPercent:F0}%"
+                                    : (progress.CompletedPasses > 0 ? $"已完成 {progress.CompletedPasses} 輪" : "待機");
+                                if (!string.IsNullOrEmpty(progress.StatusText))
+                                {
+                                    RamStatusText = progress.StatusText;
+                                }
+                            }))
                             .ConfigureAwait(false);
                     }
                     catch (OperationCanceledException)
@@ -1150,7 +1216,35 @@ public sealed class MainViewModel : ObservableObject
                 }));
             }
 
-            await Task.WhenAll(tasks).ConfigureAwait(false);
+            if (stressTasks.Count > 0)
+            {
+                await Task.WhenAll(stressTasks).ConfigureAwait(false);
+
+                // If all selected stress tasks exited early (e.g., WARP GPU rejected or OOM/error), stop timer immediately
+                if (!cts.Token.IsCancellationRequested)
+                {
+                    CancellationTokenSource? ctsToCancel = null;
+                    lock (_stateLock)
+                    {
+                        if (_stopReason == null)
+                        {
+                            _stopReason = Volatile.Read(ref gpuErrorMessage) != null
+                                ? "GPU 測試中止"
+                                : "測試已結束";
+                        }
+                        ctsToCancel = _stressCts;
+                    }
+                    try
+                    {
+                        ctsToCancel?.Cancel();
+                    }
+                    catch (ObjectDisposedException)
+                    {
+                    }
+                }
+            }
+
+            await timerTask.ConfigureAwait(false);
         }
         catch
         {
@@ -1208,6 +1302,10 @@ public sealed class MainViewModel : ObservableObject
                     }
 
                     IsRunning = false;
+                    IsRamStressActive = false;
+                    RamTestProgressPercent = 0;
+                    RamTestPhaseText = "待機";
+                    RamTestPassDisplay = "未執行";
                     StatusText = finalReason;
                     StatusTone = finalTone;
 
@@ -1299,6 +1397,7 @@ public sealed class MainViewModel : ObservableObject
     private void TriggerStop(string reason, string? alertTitle, string? alertMessage)
     {
         CancellationTokenSource? ctsToCancel = null;
+        long runId;
         lock (_stateLock)
         {
             if (!_isRunningFlag)
@@ -1306,13 +1405,20 @@ public sealed class MainViewModel : ObservableObject
                 return;
             }
 
+            runId = _runGeneration;
             if (_stopReason == null)
             {
                 _stopReason = reason;
                 _stopAlertTitle = alertTitle;
                 _stopAlertMessage = alertMessage;
-                ctsToCancel = _stressCts;
             }
+            else if (_stopReason == "使用者停止" && reason == "已緊急停止")
+            {
+                _stopReason = "已緊急停止";
+            }
+
+            // Always capture and cancel CTS defensively even if _stopReason was already set
+            ctsToCancel = _stressCts;
         }
 
         if (ctsToCancel != null)
@@ -1324,6 +1430,18 @@ public sealed class MainViewModel : ObservableObject
             catch (ObjectDisposedException)
             {
             }
+        }
+
+        if (reason != "測試完成")
+        {
+            DispatchToUi(() =>
+            {
+                if (_isRunningFlag && runId == Volatile.Read(ref _runGeneration))
+                {
+                    StatusText = "正在停止並釋放資源...";
+                    StatusTone = StatusTone.Warning;
+                }
+            });
         }
     }
 
@@ -1920,7 +2038,7 @@ public sealed class MainViewModel : ObservableObject
         {
             "測試完成" => StatusTone.Success,
             "已觸發過熱保護" or "已觸發記憶體錯誤停止" or "已觸發 SSD 健康異常停止" or "已觸發 HDD 健康異常停止" or "已緊急停止" => StatusTone.Danger,
-            "使用者停止" => StatusTone.Warning,
+            "使用者停止" or "GPU 測試中止" or "測試已結束" => StatusTone.Warning,
             _ => StatusTone.Idle
         };
 

@@ -205,6 +205,13 @@
                                       Margin="0,0,0,4" />
                             <TextBlock Text="若無可用顯示卡，GPU 項目將略過或回報警告"
                                        Style="{StaticResource MutedHintStyle}"
+                                       Visibility="{Binding HasHardwareGpu, Converter={StaticResource BoolToVis}}"
+                                       Margin="0,0,0,16" />
+                            <TextBlock Text="未偵測到支援 DX12 硬體加速的顯示卡（已自動取消勾選 GPU 測試）"
+                                       Foreground="{StaticResource WarningBrush}"
+                                       FontSize="11"
+                                       TextWrapping="Wrap"
+                                       Visibility="{Binding HasHardwareGpu, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}"
                                        Margin="0,0,0,16" />
 
                             <!-- CPU Threads -->
@@ -582,30 +589,67 @@
                             <ProgressBar Minimum="0" Maximum="100"
                                          Value="{Binding RamUsagePercent, Mode=OneWay}"
                                          Foreground="{StaticResource RamAccentBrush}"
-                                         Margin="0,0,0,10" />
+                                         Margin="0,0,0,8" />
+
+                            <!-- RAM Stress Active Progress -->
+                            <Grid Margin="0,0,0,3">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Ellipse Width="7" Height="7"
+                                             Margin="0,0,5,0"
+                                             VerticalAlignment="Center">
+                                        <Ellipse.Style>
+                                            <Style TargetType="Ellipse">
+                                                <Setter Property="Fill" Value="#6E7681" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsRamStressActive}" Value="True">
+                                                        <Setter Property="Fill" Value="#22C55E" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Ellipse.Style>
+                                    </Ellipse>
+                                    <TextBlock Text="{Binding RamTestPhaseText}"
+                                               FontSize="10.5"
+                                               Foreground="{StaticResource TextSecondaryBrush}"
+                                               VerticalAlignment="Center" />
+                                </StackPanel>
+                                <TextBlock Text="{Binding RamTestPassDisplay}"
+                                           HorizontalAlignment="Right"
+                                           FontFamily="{StaticResource MonoFontFamily}"
+                                           FontSize="10.5"
+                                           Foreground="{StaticResource TextSecondaryBrush}"
+                                           VerticalAlignment="Center" />
+                            </Grid>
+                            <ProgressBar Minimum="0" Maximum="100"
+                                         Value="{Binding RamTestProgressPercent, Mode=OneWay}"
+                                         Foreground="{StaticResource SuccessBrush}"
+                                         Height="7"
+                                         Margin="0,0,0,8" />
 
                             <Grid>
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
-                                <StackPanel>
-                                    <TextBlock Text="錯誤次數" FontSize="10.5" Foreground="{StaticResource TextMutedBrush}" />
-                                    <TextBlock Text="{Binding RamErrorCount}"
-                                               FontFamily="{StaticResource MonoFontFamily}"
-                                               FontSize="14"
-                                               FontWeight="Bold"
-                                               Foreground="{Binding RamErrorCount, Converter={StaticResource RamErrorToBrush}}" />
-                                </StackPanel>
-                                <TextBlock Grid.Column="1"
-                                           Text="{Binding RamStatusText}"
-                                           Foreground="{StaticResource TextMutedBrush}"
+                                <TextBlock Grid.Column="0"
+                                           Text="錯誤次數："
                                            FontSize="10.5"
-                                           MaxWidth="115"
-                                           TextTrimming="CharacterEllipsis"
-                                           VerticalAlignment="Bottom"
-                                           ToolTip="{Binding RamStatusText}" />
+                                           Foreground="{StaticResource TextMutedBrush}"
+                                           VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="1"
+                                           Text="{Binding RamErrorCount}"
+                                           FontFamily="{StaticResource MonoFontFamily}"
+                                           FontSize="13.5"
+                                           FontWeight="Bold"
+                                           Foreground="{Binding RamErrorCount, Converter={StaticResource RamErrorToBrush}}"
+                                           VerticalAlignment="Center" />
                             </Grid>
+                            <TextBlock Text="{Binding RamStatusText}"
+                                       Foreground="{StaticResource TextMutedBrush}"
+                                       FontSize="10.5"
+                                       TextTrimming="CharacterEllipsis"
+                                       Margin="0,3,0,0"
+                                       ToolTip="{Binding RamStatusText}" />
                         </StackPanel>
                     </Border>
                 </UniformGrid>

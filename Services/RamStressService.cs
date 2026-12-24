@@ -1,4 +1,5 @@
 using System.Runtime;
+using WinBurnLab.Models;
 
 namespace WinBurnLab.Services;
 
@@ -27,7 +28,8 @@ public sealed class RamStressService : IRamStressService
         int targetPercent,
         CancellationToken cancellationToken,
         Action<long>? onErrorDetected = null,
-        Action<string>? onStatusChanged = null)
+        Action<string>? onStatusChanged = null,
+        Action<RamTestProgress>? onProgress = null)
     {
         if (cancellationToken.IsCancellationRequested)
         {
@@ -35,7 +37,7 @@ public sealed class RamStressService : IRamStressService
         }
 
         return Task.Factory.StartNew(
-            () => RunWorker(targetPercent, cancellationToken, onErrorDetected, onStatusChanged),
+            () => RunWorker(targetPercent, cancellationToken, onErrorDetected, onStatusChanged, onProgress),
             CancellationToken.None,
             TaskCreationOptions.LongRunning,
             TaskScheduler.Default);
@@ -45,11 +47,14 @@ public sealed class RamStressService : IRamStressService
         int targetPercent,
         CancellationToken cancellationToken,
         Action<long>? onErrorDetected,
-        Action<string>? onStatusChanged)
+        Action<string>? onStatusChanged,
+        Action<RamTestProgress>? onProgress)
     {
         ThreadPriority previousPriority = Thread.CurrentThread.Priority;
         bool priorityChanged = false;
         List<ulong[]> chunks = [];
+        int passIndex = 0;
+        bool insufficientMemory = false;
 
         try
         {
@@ -67,12 +72,29 @@ public sealed class RamStressService : IRamStressService
             int targetChunks = CalculateTargetChunkCount(initialStatus.AvailablePhysicalBytes, targetPercent);
             if (targetChunks <= 0)
             {
-                onStatusChanged?.Invoke("可用記憶體不足（保留 2 GB 系統空間後無可測試空間）");
+                insufficientMemory = true;
+                const string msg = "可用記憶體不足（保留 2 GB 系統空間後無可測試空間）";
+                onStatusChanged?.Invoke(msg);
+                onProgress?.Invoke(new RamTestProgress(
+                    IsActive: false,
+                    PhaseText: "待機",
+                    ProgressPercent: 0.0,
+                    CompletedPasses: 0,
+                    AllocatedGb: 0.0,
+                    StatusText: msg));
                 return;
             }
 
             ulong targetMb = (ulong)targetChunks * ChunkSizeBytes / (1024UL * 1024UL);
-            onStatusChanged?.Invoke($"正在配置測試記憶體（目標約 {targetMb} MB）...");
+            string initStatus = $"正在配置測試記憶體（目標約 {targetMb} MB）...";
+            onStatusChanged?.Invoke(initStatus);
+            onProgress?.Invoke(new RamTestProgress(
+                IsActive: true,
+                PhaseText: $"配置記憶體 (0/{targetChunks})",
+                ProgressPercent: 0.0,
+                CompletedPasses: 0,
+                AllocatedGb: 0.0,
+                StatusText: initStatus));
 
             for (int i = 0; i < targetChunks; i++)
             {
@@ -94,6 +116,16 @@ public sealed class RamStressService : IRamStressService
                     // Touch every page immediately so Windows commits physical RAM.
                     Array.Fill(chunk, PatternA);
                     chunks.Add(chunk);
+
+                    double allocatedChunkGb = chunks.Count * 64.0 / 1024.0;
+                    double allocPercent = targetChunks > 0 ? (chunks.Count * 100.0) / targetChunks : 0.0;
+                    onProgress?.Invoke(new RamTestProgress(
+                        IsActive: true,
+                        PhaseText: $"配置記憶體 ({chunks.Count}/{targetChunks})",
+                        ProgressPercent: allocPercent,
+                        CompletedPasses: 0,
+                        AllocatedGb: allocatedChunkGb,
+                        StatusText: $"正在配置測試記憶體 ({chunks.Count}/{targetChunks}，{allocatedChunkGb:F2} GB)"));
                 }
                 catch (OutOfMemoryException)
                 {
@@ -110,14 +142,16 @@ public sealed class RamStressService : IRamStressService
             }
 
             long allocatedMb = chunks.Count * 64L;
-            onStatusChanged?.Invoke($"正在進行記憶體壓力與位元驗證（已配置 {allocatedMb} MB）");
+            double allocatedGb = chunks.Count * 64.0 / 1024.0;
+            string testingStatus = $"正在進行記憶體壓力與位元驗證（已配置 {allocatedMb} MB）";
+            onStatusChanged?.Invoke(testingStatus);
 
             long errorCount = 0;
-            int passIndex = 0;
 
             while (!cancellationToken.IsCancellationRequested)
             {
                 ulong pattern = (passIndex & 1) == 0 ? PatternB : PatternA;
+                string patternTag = pattern == PatternA ? "0x5555" : "0xAAAA";
 
                 // Write pass
                 for (int c = 0; c < chunks.Count; c++)
@@ -128,6 +162,13 @@ public sealed class RamStressService : IRamStressService
                     }
 
                     Array.Fill(chunks[c], pattern);
+                    onProgress?.Invoke(new RamTestProgress(
+                        IsActive: true,
+                        PhaseText: $"寫入 {patternTag}",
+                        ProgressPercent: ((c + 1) * 100.0) / chunks.Count,
+                        CompletedPasses: passIndex,
+                        AllocatedGb: allocatedGb,
+                        StatusText: testingStatus));
                     Thread.Yield();
                 }
 
@@ -166,6 +207,13 @@ public sealed class RamStressService : IRamStressService
                         onErrorDetected?.Invoke(errorCount);
                     }
 
+                    onProgress?.Invoke(new RamTestProgress(
+                        IsActive: true,
+                        PhaseText: $"校驗 {patternTag}",
+                        ProgressPercent: ((c + 1) * 100.0) / chunks.Count,
+                        CompletedPasses: passIndex,
+                        AllocatedGb: allocatedGb,
+                        StatusText: testingStatus));
                     Thread.Yield();
                 }
 
@@ -178,12 +226,24 @@ public sealed class RamStressService : IRamStressService
         }
         finally
         {
-            chunks.Clear();
-            chunks.TrimExcess();
-            GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
-            GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
-            GC.WaitForPendingFinalizers();
-            GC.Collect();
+            if (chunks.Count > 0)
+            {
+                double releasingGb = chunks.Count * 64.0 / 1024.0;
+                onProgress?.Invoke(new RamTestProgress(
+                    IsActive: true,
+                    PhaseText: "釋放記憶體中...",
+                    ProgressPercent: 100.0,
+                    CompletedPasses: passIndex,
+                    AllocatedGb: releasingGb,
+                    StatusText: "正在釋放測試記憶體..."));
+
+                chunks.Clear();
+                chunks.TrimExcess();
+                GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+                GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
+                GC.WaitForPendingFinalizers();
+                GC.Collect();
+            }
 
             if (priorityChanged)
             {
@@ -197,7 +257,17 @@ public sealed class RamStressService : IRamStressService
                 }
             }
 
-            onStatusChanged?.Invoke("已釋放測試記憶體");
+            if (!insufficientMemory)
+            {
+                onStatusChanged?.Invoke("已釋放測試記憶體");
+                onProgress?.Invoke(new RamTestProgress(
+                    IsActive: false,
+                    PhaseText: "待機",
+                    ProgressPercent: 0.0,
+                    CompletedPasses: passIndex,
+                    AllocatedGb: 0.0,
+                    StatusText: "已釋放測試記憶體"));
+            }
         }
     }
 }

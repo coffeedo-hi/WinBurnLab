@@ -89,17 +89,20 @@ public sealed class MainViewModelTests
         public bool WasCancelled { get; private set; }
         public Action<long>? ErrorCallback { get; private set; }
         public Action<string>? StatusCallback { get; private set; }
+        public Action<RamTestProgress>? ProgressCallback { get; private set; }
         public TaskCompletionSource StartedTcs { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public async Task RunAsync(
             int targetPercent,
             CancellationToken cancellationToken,
             Action<long>? onErrorDetected = null,
-            Action<string>? onStatusChanged = null)
+            Action<string>? onStatusChanged = null,
+            Action<RamTestProgress>? onProgress = null)
         {
             RunCalls++;
             ErrorCallback = onErrorDetected;
             StatusCallback = onStatusChanged;
+            ProgressCallback = onProgress;
             StartedTcs.TrySetResult();
             try
             {
@@ -1067,5 +1070,199 @@ public sealed class MainViewModelTests
 
         vm.OpenGitHubCommand.Execute(null);
         Assert.Equal(AppInfo.GitHubUrl, openedUrl);
+    }
+
+    private sealed class ImmediateErrorGpuStressService : IGpuStressService
+    {
+        private readonly string _error;
+        public ImmediateErrorGpuStressService(string error) => _error = error;
+        public IReadOnlyList<GpuAdapterInfo> EnumerateGpus() => Array.Empty<GpuAdapterInfo>();
+
+        public Task RunAsync(GpuAdapterInfo? adapter, CancellationToken cancellationToken, Action<string>? onError = null)
+        {
+            onError?.Invoke(_error);
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class GatedStopCpuStressService : ICpuStressService
+    {
+        public TaskCompletionSource StartedTcs { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource ReleaseAfterCancelTcs { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task RunAsync(int threadCount, CancellationToken cancellationToken)
+        {
+            StartedTcs.TrySetResult();
+            try
+            {
+                await Task.Delay(Timeout.Infinite, cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                await ReleaseAfterCancelTcs.Task;
+            }
+        }
+    }
+
+    [Fact]
+    public void NoHardwareGpu_DefaultsRunGpuToFalse()
+    {
+        var vm = new MainViewModel(
+            new FakeHardwareMonitorService(),
+            new FakeCpuStressService(),
+            new FakeGpuStressService(Array.Empty<GpuAdapterInfo>()),
+            new FakeRamStressService(),
+            uiDispatcher: a => a());
+
+        Assert.False(vm.HasHardwareGpu);
+        Assert.False(vm.RunGpu);
+        Assert.Empty(vm.AvailableGpus);
+    }
+
+    [Fact]
+    public async Task EarlyExitOfAllStressTasks_CancelsTimerImmediatelyAndSetsGpuAbortedReason()
+    {
+        var monitor = new FakeHardwareMonitorService();
+        var cpu = new FakeCpuStressService();
+        var gpu = new ImmediateErrorGpuStressService("WARP rejected");
+        var ram = new FakeRamStressService();
+
+        TestRunSummary? summary = null;
+        string? alertMsg = null;
+
+        var vm = new MainViewModel(
+            monitor, cpu, gpu, ram,
+            uiDispatcher: a => a(),
+            confirmDialog: (_, _) => true,
+            alertDialog: (_, m) => alertMsg = m,
+            showSummary: s => summary = s);
+
+        vm.RunCpu = false;
+        vm.RunRam = false;
+        vm.RunGpu = true;
+        vm.InfiniteLoop = true; // Would hang forever if timer weren't cancelled on early stress exit!
+        monitor.Emit(MakeSnapshot());
+
+        Task runTask = vm.StartAsync();
+        await runTask.WaitAsync(TimeSpan.FromSeconds(3));
+
+        Assert.False(vm.IsRunning);
+        Assert.Equal("GPU 測試中止", vm.StatusText);
+        Assert.Equal(StatusTone.Warning, vm.StatusTone);
+        Assert.Equal("WARP rejected", alertMsg);
+        Assert.NotNull(summary);
+        Assert.Equal("GPU 測試中止", summary!.StopReason);
+    }
+
+    [Fact]
+    public async Task TriggerStop_ShowsStoppingFeedbackImmediatelyAndUpgradesUserStopToEmergencyStop()
+    {
+        var monitor = new FakeHardwareMonitorService();
+        var cpu = new GatedStopCpuStressService();
+        var gpu = new FakeGpuStressService();
+        var ram = new FakeRamStressService();
+
+        TestRunSummary? summary = null;
+
+        var vm = new MainViewModel(
+            monitor, cpu, gpu, ram,
+            uiDispatcher: a => a(),
+            confirmDialog: (_, _) => true,
+            showSummary: s => summary = s);
+
+        vm.RunCpu = true;
+        vm.RunGpu = false;
+        vm.RunRam = false;
+        monitor.Emit(MakeSnapshot());
+
+        Task runTask = vm.StartAsync();
+        await cpu.StartedTcs.Task;
+
+        // First trigger normal user stop -> immediately displays 正在停止並釋放資源...
+        vm.StopByUser();
+        Assert.Equal("正在停止並釋放資源...", vm.StatusText);
+        Assert.Equal(StatusTone.Warning, vm.StatusTone);
+
+        // Pressing EmergencyStop while stopping upgrades reason to 已緊急停止
+        vm.EmergencyStop();
+
+        // Allow worker to finish cleanup
+        cpu.ReleaseAfterCancelTcs.TrySetResult();
+        await runTask.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.False(vm.IsRunning);
+        Assert.Equal("已緊急停止", vm.StatusText);
+        Assert.Equal(StatusTone.Danger, vm.StatusTone);
+        Assert.NotNull(summary);
+        Assert.Equal("已緊急停止", summary!.StopReason);
+    }
+
+    [Fact]
+    public async Task RamProgressCallback_UpdatesUiPropertiesAndResetsInFinally()
+    {
+        var monitor = new FakeHardwareMonitorService();
+        var cpu = new FakeCpuStressService();
+        var gpu = new FakeGpuStressService();
+        var ram = new FakeRamStressService();
+
+        var vm = new MainViewModel(
+            monitor, cpu, gpu, ram,
+            uiDispatcher: a => a(),
+            confirmDialog: (_, _) => true);
+
+        vm.RunCpu = false;
+        vm.RunGpu = false;
+        vm.RunRam = true;
+        monitor.Emit(MakeSnapshot());
+
+        Task runTask = vm.StartAsync();
+        await ram.StartedTcs.Task;
+
+        Assert.True(vm.IsRamStressActive);
+        ram.ProgressCallback!.Invoke(new RamTestProgress(
+            IsActive: true,
+            PhaseText: "校驗 0xAAAA",
+            ProgressPercent: 68.0,
+            CompletedPasses: 1,
+            AllocatedGb: 18.0,
+            StatusText: "正在進行記憶體壓力與位元驗證（已配置 18432 MB）"));
+
+        Assert.True(vm.IsRamStressActive);
+        Assert.Equal(68.0, vm.RamTestProgressPercent);
+        Assert.Equal("校驗 0xAAAA", vm.RamTestPhaseText);
+        Assert.Equal("第 2 輪 · 68%", vm.RamTestPassDisplay);
+        Assert.Contains("18432 MB", vm.RamStatusText);
+
+        vm.EmergencyStop();
+        await runTask.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.False(vm.IsRamStressActive);
+        Assert.Equal(0.0, vm.RamTestProgressPercent);
+        Assert.Equal("待機", vm.RamTestPhaseText);
+        Assert.Equal("未執行", vm.RamTestPassDisplay);
+    }
+
+    [Fact]
+    public async Task Shutdown_ReturnsTrueOnCleanCancellation()
+    {
+        var monitor = new FakeHardwareMonitorService();
+        var cpu = new FakeCpuStressService();
+        var gpu = new FakeGpuStressService();
+        var ram = new FakeRamStressService();
+
+        var vm = new MainViewModel(
+            monitor, cpu, gpu, ram,
+            uiDispatcher: a => a(),
+            confirmDialog: (_, _) => true);
+
+        monitor.Emit(MakeSnapshot());
+        Task runTask = vm.StartAsync();
+        await Task.WhenAll(cpu.StartedTcs.Task, gpu.StartedTcs.Task, ram.StartedTcs.Task);
+
+        bool clean = vm.Shutdown();
+        await runTask.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.True(clean);
+        Assert.True(monitor.Disposed);
     }
 }

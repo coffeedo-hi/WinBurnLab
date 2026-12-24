@@ -1,7 +1,7 @@
 # WinBurnLab
 
 **Windows 硬體綜合燒機與磁碟健康檢測工具（OCCT 風格深色儀表板）**  
-`v1.0.0` · **by ㄚ龍ㄟ唉製作**
+`v1.0.1` · **by ㄚ龍ㄟ唉製作**
 
 - 專案首頁：[https://github.com/coffeedo-hi/WinBurnLab](https://github.com/coffeedo-hi/WinBurnLab)
 - 版本下載：[https://github.com/coffeedo-hi/WinBurnLab/releases](https://github.com/coffeedo-hi/WinBurnLab/releases)
@@ -13,8 +13,8 @@
 ## 功能特色
 
 - **CPU 多執行緒壓力測試**：獨立 `LongRunning`（`BelowNormal` 優先權）背景執行緒，混合浮點三角函數／平方根與整數質數運算，支援自訂測試執行緒數與即時取消。
-- **GPU DirectX 12 壓力測試**：採用 ComputeSharp 3.2.0 HLSL Compute Shader 執行高強度張量/三角運算，自動列舉實體顯卡（預設優先獨顯），並內建 TDR 防護讓步間隔與 DXGI 錯誤保護。
-- **RAM 壓力與位元校驗**：採用 64 MB 分塊配置與實體頁提交，以 `0x5555...` / `0xAAAA...` 雙樣式反覆寫入與逐位元比對；**強制保留 2 GB 可用實體記憶體給作業系統**，支援偵測到錯誤時自動停止，結束後強制壓縮 GC 釋放記憶體。
+- **GPU DirectX 12 壓力測試**：採用 ComputeSharp 3.2.0 HLSL Compute Shader 執行高強度張量/三角運算，自動列舉實體顯卡（預設優先獨顯，無硬體 DX12 顯卡時自動拒絕軟體 WARP 並取消勾選），並內建自適應短切片排程（`25–75 ms`）確保手動停止與關閉視窗即時回應。
+- **RAM 壓力與位元校驗**：採用 64 MB 分塊配置與實體頁提交，以 `0x5555...` / `0xAAAA...` 雙樣式反覆寫入與逐位元比對，提供專屬即時進度長條（顯示配置／`寫入 / 校驗 0x5555 / 0xAAAA` 階段與輪數百分比）；**強制保留 2 GB 可用實體記憶體給作業系統**，支援偵測到錯誤時自動停止，結束後強制壓縮 GC 釋放記憶體。
 - **SSD / HDD 自適應健康檢測（唯讀不損壽命）**：結合 LibreHardwareMonitor SMART 與 Windows Storage WMI，自動辨識 SSD 與傳統 HDD，提供即時溫度、剩餘壽命 / TBW（SSD）或壞軌 / 重配置磁區 / 啟停次數（HDD）、通電時間與診斷評級。
 - **倒數計時與無限循環模式**：支援自訂倒數分鐘數，亦可勾選「**無限循環（手動或保護觸發才停止）**」，頂部自動切換為 `∞ 無限` 標記與「已執行時間」計時器。
 - **60 秒即時監控曲線**：LiveCharts2 深色滾動曲線圖，支援一鍵切換 **溫度 (°C)** 與 **使用率 (%)** 模式。

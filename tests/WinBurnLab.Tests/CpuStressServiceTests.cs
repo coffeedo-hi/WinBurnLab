@@ -4,6 +4,7 @@ using Xunit;
 
 namespace WinBurnLab.Tests;
 
+[Collection("HardwareSmoke")]
 public sealed class CpuStressServiceTests
 {
     [Fact]

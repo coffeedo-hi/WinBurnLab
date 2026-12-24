@@ -13,6 +13,7 @@ public partial class MainWindow : Window
     private readonly IHardwareMonitorService? _monitorService;
     private readonly MainViewModel _viewModel;
     private readonly bool _manageMonitorLifecycle;
+    private bool _shutdownTimedOut;
 
     public MainWindow()
     {
@@ -52,9 +53,18 @@ public partial class MainWindow : Window
     {
         if (_manageMonitorLifecycle)
         {
-            _viewModel.Shutdown();
+            _shutdownTimedOut = !_viewModel.Shutdown();
         }
         base.OnClosing(e);
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        base.OnClosed(e);
+        if (_manageMonitorLifecycle && _shutdownTimedOut)
+        {
+            Environment.Exit(0);
+        }
     }
 
     private void RunOnUiThread(Action action)

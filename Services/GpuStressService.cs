@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using ComputeSharp;
@@ -29,10 +30,14 @@ public readonly partial struct GpuBurnShader(ReadWriteBuffer<float> buffer, int 
 
 public sealed class GpuStressService : IGpuStressService
 {
-    public const int DefaultThreadCount = 1024 * 1024;
-    public const int DefaultIterationsPerDispatch = 4000;
+    public const int DefaultThreadCount = 256 * 1024;
+    public const int InitialIterationsPerDispatch = 256;
+    public const int MinIterationsPerDispatch = 32;
+    public const int MaxIterationsPerDispatch = 4000;
 
-    private const int DispatchYieldMs = 5;
+    private const double TargetMinSliceMs = 25.0;
+    private const double TargetMaxSliceMs = 75.0;
+    private const int DispatchYieldMs = 8;
     private const ulong OneGiB = 1024UL * 1024 * 1024;
     private const ulong ThreeGiB = 3UL * 1024 * 1024 * 1024;
 
@@ -121,6 +126,27 @@ public sealed class GpuStressService : IGpuStressService
             TaskScheduler.Default);
     }
 
+    internal static int AdjustIterations(int currentIterations, double elapsedMs)
+    {
+        int clamped = Math.Clamp(currentIterations, MinIterationsPerDispatch, MaxIterationsPerDispatch);
+        if (!double.IsFinite(elapsedMs) || elapsedMs <= 0)
+        {
+            return clamped;
+        }
+
+        if (elapsedMs < TargetMinSliceMs)
+        {
+            return Math.Min(MaxIterationsPerDispatch, Math.Max(clamped + 32, (int)(clamped * 1.5)));
+        }
+
+        if (elapsedMs > TargetMaxSliceMs)
+        {
+            return Math.Max(MinIterationsPerDispatch, clamped / 2);
+        }
+
+        return clamped;
+    }
+
     internal static bool GuessIsDiscrete(string name, ulong dedicatedBytes)
     {
         if (string.IsNullOrWhiteSpace(name) ||
@@ -189,12 +215,29 @@ public sealed class GpuStressService : IGpuStressService
                 return;
             }
 
+            if (!device.IsHardwareAccelerated)
+            {
+                onError?.Invoke("未偵測到支援 DirectX 12 硬體加速的顯示卡（目前僅有 Microsoft 基本顯示卡／軟體 WARP 模擬器），已略過 GPU 壓力測試。");
+                return;
+            }
+
             buffer = device.AllocateReadWriteBuffer<float>(DefaultThreadCount);
             uint seed = 1;
+            int iterations = InitialIterationsPerDispatch;
+            Stopwatch sw = new();
 
             while (!cancellationToken.IsCancellationRequested)
             {
-                device.For(DefaultThreadCount, new GpuBurnShader(buffer, DefaultIterationsPerDispatch, seed++));
+                sw.Restart();
+                device.For(DefaultThreadCount, new GpuBurnShader(buffer, iterations, seed++));
+                sw.Stop();
+
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    break;
+                }
+
+                iterations = AdjustIterations(iterations, sw.Elapsed.TotalMilliseconds);
 
                 // Brief yield keeps the WDDM scheduler responsive and helps avoid TDR timeouts.
                 if (cancellationToken.WaitHandle.WaitOne(DispatchYieldMs))

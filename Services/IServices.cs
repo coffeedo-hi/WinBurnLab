@@ -29,5 +29,6 @@ public interface IRamStressService
         int targetPercent,
         CancellationToken cancellationToken,
         Action<long>? onErrorDetected = null,
-        Action<string>? onStatusChanged = null);
+        Action<string>? onStatusChanged = null,
+        Action<RamTestProgress>? onProgress = null);
 }

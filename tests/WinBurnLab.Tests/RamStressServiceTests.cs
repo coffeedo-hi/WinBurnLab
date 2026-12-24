@@ -1,8 +1,12 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using WinBurnLab.Models;
 using WinBurnLab.Services;
 using Xunit;
 
 namespace WinBurnLab.Tests;
 
+[Collection("HardwareSmoke")]
 public sealed class RamStressServiceTests
 {
     private const ulong GiB = 1024UL * 1024 * 1024;
@@ -69,5 +73,55 @@ public sealed class RamStressServiceTests
         int chunks = RamStressService.CalculateTargetChunkCount(1024UL * GiB, 85);
         // Usable = 1022 GiB; 85% = 868.7 GiB -> floor(868.7 * 16) = 13899 chunks
         Assert.Equal(13899, chunks);
+    }
+
+    [Fact]
+    public async Task RunAsync_RealShortSmokeTest_EmitsLiveProgressAndReleasesCleanly()
+    {
+        var mem = NativeMemoryHelper.QueryPhysicalMemory();
+        var service = new RamStressService();
+        var progressEvents = new ConcurrentQueue<RamTestProgress>();
+        using var cts = new CancellationTokenSource();
+        var firstActiveTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var sw = Stopwatch.StartNew();
+        Task runTask = service.RunAsync(
+            targetPercent: 10,
+            cts.Token,
+            onErrorDetected: null,
+            onStatusChanged: null,
+            onProgress: p =>
+            {
+                progressEvents.Enqueue(p);
+                if (p.IsActive && p.ProgressPercent > 0)
+                {
+                    firstActiveTcs.TrySetResult();
+                }
+            });
+
+        if (RamStressService.CalculateTargetChunkCount(mem.AvailablePhysicalBytes, 10) <= 0)
+        {
+            await runTask.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.NotEmpty(progressEvents);
+            Assert.False(progressEvents.Last().IsActive);
+            return;
+        }
+
+        // Wait for first active progress event (or 400ms), then cancel cleanly
+        await Task.WhenAny(firstActiveTcs.Task, Task.Delay(400));
+        cts.Cancel();
+
+        await runTask.WaitAsync(TimeSpan.FromSeconds(10));
+        sw.Stop();
+
+        var events = progressEvents.ToArray();
+        Assert.NotEmpty(events);
+        Assert.Contains(events, p => p.IsActive && !string.IsNullOrWhiteSpace(p.PhaseText));
+        Assert.All(events, p => Assert.InRange(p.ProgressPercent, 0.0, 100.0));
+
+        var final = events[^1];
+        Assert.False(final.IsActive);
+        Assert.Equal(0.0, final.ProgressPercent);
+        Assert.Equal("已釋放測試記憶體", final.StatusText);
     }
 }
