@@ -1,0 +1,25 @@
+# Build & publish outputs
+[Bb]in/
+[Oo]bj/
+publish/
+TestResults/
+[Dd]ebug/
+[Rr]elease/
+x64/
+x86/
+
+# Visual Studio / IDE user state
+.vs/
+.vscode/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+*.rsuser
+
+# Logs & temporary files
+*.log
+*.tmp
+*.bak
+Thumbs.db
+Desktop.ini

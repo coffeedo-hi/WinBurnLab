@@ -1,0 +1,924 @@
+<Window x:Class="WinBurnLab.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:lvc="clr-namespace:LiveChartsCore.SkiaSharpView.WPF;assembly=LiveChartsCore.SkiaSharpView.WPF"
+        xmlns:conv="clr-namespace:WinBurnLab.Converters"
+        Title="WinBurnLab — 硬體綜合燒機測試工具"
+        Icon="pack://application:,,,/Assets/WinBurnLab.ico"
+        Width="1180"
+        Height="840"
+        MinWidth="980"
+        MinHeight="700"
+        WindowStartupLocation="CenterScreen"
+        Background="#0E1117"
+        Foreground="#F0F6FC"
+        FontFamily="Segoe UI, Microsoft JhengHei UI, Microsoft JhengHei">
+
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/WinBurnLab;component/Themes/DarkTheme.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+            <conv:BoolToVisibilityConverter x:Key="BoolToVis" />
+            <conv:StatusToneToBrushConverter x:Key="StatusToneToBrush" />
+            <conv:StatusToneToBackgroundBrushConverter x:Key="StatusToneToBg" />
+            <conv:RamErrorCountToBrushConverter x:Key="RamErrorToBrush" />
+            <conv:TempAvailabilityToBrushConverter x:Key="TempAvailToBrush" />
+            <conv:SsdHealthStatusToBrushConverter x:Key="SsdHealthToBrush" />
+            <conv:SsdHealthStatusToBackgroundBrushConverter x:Key="SsdHealthToBg" />
+            <conv:SsdErrorCountToBrushConverter x:Key="SsdErrorToBrush" />
+            <conv:StorageMediaKindToBrushConverter x:Key="MediaKindToBrush" />
+            <conv:StorageMediaKindToBackgroundBrushConverter x:Key="MediaKindToBg" />
+        </ResourceDictionary>
+    </Window.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- TOP STATUS BAR -->
+        <Border Grid.Row="0"
+                Background="{StaticResource BgCardBrush}"
+                BorderBrush="{StaticResource BorderBrushDefault}"
+                BorderThickness="0,0,0,1"
+                Padding="20,12">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <!-- Branding -->
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Image Source="pack://application:,,,/Assets/WinBurnLab.ico"
+                           Width="36"
+                           Height="36"
+                           RenderOptions.BitmapScalingMode="HighQuality"
+                           Margin="0,0,12,0"
+                           VerticalAlignment="Center" />
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="WinBurnLab"
+                                   FontSize="18"
+                                   FontWeight="Bold"
+                                   Foreground="{StaticResource TextPrimaryBrush}" />
+                        <TextBlock Text="硬體綜合燒機測試工具"
+                                   FontSize="11.5"
+                                   Foreground="{StaticResource TextSecondaryBrush}" />
+                    </StackPanel>
+                </StackPanel>
+
+                <!-- Status Pill -->
+                <Border Grid.Column="1"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        Background="{Binding StatusTone, Converter={StaticResource StatusToneToBg}}"
+                        BorderBrush="{Binding StatusTone, Converter={StaticResource StatusToneToBrush}}"
+                        BorderThickness="1"
+                        CornerRadius="14"
+                        Padding="14,5">
+                    <StackPanel Orientation="Horizontal">
+                        <Ellipse Width="8" Height="8"
+                                 Fill="{Binding StatusTone, Converter={StaticResource StatusToneToBrush}}"
+                                 VerticalAlignment="Center"
+                                 Margin="0,0,8,0" />
+                        <TextBlock Text="{Binding StatusText}"
+                                   Foreground="{Binding StatusTone, Converter={StaticResource StatusToneToBrush}}"
+                                   FontSize="13"
+                                   FontWeight="SemiBold"
+                                   VerticalAlignment="Center" />
+                    </StackPanel>
+                </Border>
+
+                <!-- Quick Help / GitHub Actions -->
+                <StackPanel Grid.Column="2"
+                            Orientation="Horizontal"
+                            VerticalAlignment="Center"
+                            Margin="0,0,16,0">
+                    <Button Content="使用說明"
+                            Style="{StaticResource SecondaryButtonStyle}"
+                            Command="{Binding OpenHelpCommand}"
+                            Padding="10,5"
+                            FontSize="12"
+                            Margin="0,0,8,0" />
+                    <Button Content="GitHub"
+                            Style="{StaticResource SecondaryButtonStyle}"
+                            Command="{Binding OpenGitHubCommand}"
+                            ToolTip="{Binding GitHubUrl}"
+                            Padding="10,5"
+                            FontSize="12" />
+                </StackPanel>
+
+                <!-- Countdown / Elapsed Timer -->
+                <StackPanel Grid.Column="3"
+                            Orientation="Horizontal"
+                            VerticalAlignment="Center"
+                            Margin="0,0,18,0">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom" Margin="0,0,8,5">
+                        <Border Background="{StaticResource CpuAccentSubtleBrush}"
+                                BorderBrush="{StaticResource CpuAccentBrush}"
+                                BorderThickness="1"
+                                CornerRadius="5"
+                                Padding="6,1"
+                                Margin="0,0,6,0"
+                                VerticalAlignment="Center"
+                                Visibility="{Binding InfiniteLoop, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Text="∞ 無限"
+                                       FontSize="10.5"
+                                       FontWeight="SemiBold"
+                                       Foreground="{StaticResource CpuAccentBrush}" />
+                        </Border>
+                        <TextBlock Text="{Binding TimerHeaderLabel}"
+                                   FontSize="11.5"
+                                   Foreground="{StaticResource TextMutedBrush}"
+                                   VerticalAlignment="Center" />
+                    </StackPanel>
+                    <TextBlock Text="{Binding RemainingTimeText}"
+                               FontFamily="{StaticResource MonoFontFamily}"
+                               FontSize="26"
+                               FontWeight="Bold"
+                               Foreground="{StaticResource TextPrimaryBrush}"
+                               VerticalAlignment="Center" />
+                </StackPanel>
+
+                <!-- Emergency Stop Button -->
+                <Button Grid.Column="4"
+                        Content="緊急停止"
+                        Style="{StaticResource DangerButtonStyle}"
+                        Command="{Binding EmergencyStopCommand}"
+                        MinWidth="112"
+                        VerticalAlignment="Center" />
+            </Grid>
+        </Border>
+
+        <!-- MAIN WORKSPACE -->
+        <Grid Grid.Row="1" Margin="16">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="290" />
+                <ColumnDefinition Width="16" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <!-- LEFT CONTROL PANEL -->
+            <Border Grid.Column="0" Style="{StaticResource CardBorderStyle}" Padding="0">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <ScrollViewer Grid.Row="0"
+                                  VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled"
+                                  Padding="16,14,16,10">
+                        <StackPanel IsEnabled="{Binding CanEditConfig}">
+                            <!-- Stress Targets -->
+                            <TextBlock Text="壓力測試項目" Style="{StaticResource SectionTitleStyle}" />
+                            <Border Background="{StaticResource BgControlBrush}"
+                                    BorderBrush="{StaticResource BorderBrushSubtle}"
+                                    BorderThickness="1"
+                                    CornerRadius="8"
+                                    Padding="12,10"
+                                    Margin="0,0,0,16">
+                                <StackPanel>
+                                    <CheckBox Content="CPU 壓力測試"
+                                              IsChecked="{Binding RunCpu}"
+                                              Margin="0,0,0,9" />
+                                    <CheckBox Content="GPU 壓力測試"
+                                              IsChecked="{Binding RunGpu}"
+                                              Margin="0,0,0,9" />
+                                    <CheckBox Content="RAM 壓力測試"
+                                              IsChecked="{Binding RunRam}" />
+                                </StackPanel>
+                            </Border>
+
+                            <!-- GPU Adapter Selector -->
+                            <TextBlock Text="目標顯示卡" Style="{StaticResource SectionTitleStyle}" />
+                            <ComboBox ItemsSource="{Binding AvailableGpus}"
+                                      SelectedItem="{Binding SelectedGpu}"
+                                      DisplayMemberPath="DisplayName"
+                                      Margin="0,0,0,4" />
+                            <TextBlock Text="若無可用顯示卡，GPU 項目將略過或回報警告"
+                                       Style="{StaticResource MutedHintStyle}"
+                                       Margin="0,0,0,16" />
+
+                            <!-- CPU Threads -->
+                            <Grid Margin="0,0,0,4">
+                                <TextBlock Text="CPU 測試執行緒" Style="{StaticResource SectionTitleStyle}" Margin="0" />
+                                <TextBlock HorizontalAlignment="Right"
+                                           FontFamily="{StaticResource MonoFontFamily}"
+                                           FontSize="12"
+                                           FontWeight="SemiBold"
+                                           Foreground="{StaticResource CpuAccentBrush}">
+                                    <Run Text="{Binding CpuThreadCount}" /><Run Text=" / " Foreground="{StaticResource TextMutedBrush}" /><Run Text="{Binding MaxCpuThreads, Mode=OneWay}" Foreground="{StaticResource TextSecondaryBrush}" />
+                                </TextBlock>
+                            </Grid>
+                            <Slider Minimum="1"
+                                    Maximum="{Binding MaxCpuThreads}"
+                                    Value="{Binding CpuThreadCount}"
+                                    IsSnapToTickEnabled="True"
+                                    TickFrequency="1"
+                                    Foreground="{StaticResource CpuAccentBrush}"
+                                    Margin="0,0,0,16" />
+
+                            <!-- RAM Ratio -->
+                            <Grid Margin="0,0,0,4">
+                                <TextBlock Text="RAM 測試比例" Style="{StaticResource SectionTitleStyle}" Margin="0" />
+                                <TextBlock Text="{Binding RamTargetPercent, StringFormat={}{0}%}"
+                                           HorizontalAlignment="Right"
+                                           FontFamily="{StaticResource MonoFontFamily}"
+                                           FontSize="12"
+                                           FontWeight="SemiBold"
+                                           Foreground="{StaticResource RamAccentBrush}" />
+                            </Grid>
+                            <Slider Minimum="10"
+                                    Maximum="85"
+                                    Value="{Binding RamTargetPercent}"
+                                    IsSnapToTickEnabled="True"
+                                    TickFrequency="5"
+                                    Foreground="{StaticResource RamAccentBrush}"
+                                    Margin="0,0,0,4" />
+                            <TextBlock Text="硬性上限 85%，強制保留 2 GB 給系統"
+                                       Style="{StaticResource MutedHintStyle}"
+                                       Margin="0,0,0,10" />
+                            <CheckBox Content="偵測到 RAM 錯誤時自動停止"
+                                      IsChecked="{Binding StopOnRamError}"
+                                      FontSize="12"
+                                      Margin="0,0,0,16" />
+
+                            <!-- Duration -->
+                            <TextBlock Text="倒數時間設定" Style="{StaticResource SectionTitleStyle}" />
+                            <Grid IsEnabled="{Binding CanEditDuration}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox Text="{Binding DurationMinutes, UpdateSourceTrigger=LostFocus}"
+                                         FontFamily="{StaticResource MonoFontFamily}" />
+                                <TextBlock Grid.Column="1"
+                                           Text="分鐘"
+                                           Style="{StaticResource FieldLabelStyle}"
+                                           Margin="8,0,0,0" />
+                            </Grid>
+                            <CheckBox Content="無限循環（手動或保護觸發才停止）"
+                                      IsChecked="{Binding InfiniteLoop}"
+                                      FontSize="12"
+                                      Margin="0,8,0,16" />
+
+                            <!-- Overheat Limits -->
+                            <TextBlock Text="過熱保護上限" Style="{StaticResource SectionTitleStyle}" />
+                            <Grid Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="72" />
+                                    <ColumnDefinition Width="26" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="CPU 最高溫" Style="{StaticResource FieldLabelStyle}" />
+                                <TextBox Grid.Column="1"
+                                         Text="{Binding CpuMaxTempC, UpdateSourceTrigger=LostFocus}"
+                                         FontFamily="{StaticResource MonoFontFamily}"
+                                         HorizontalContentAlignment="Right" />
+                                <TextBlock Grid.Column="2"
+                                           Text="°C"
+                                           Style="{StaticResource FieldLabelStyle}"
+                                           HorizontalAlignment="Right" />
+                            </Grid>
+                            <Grid Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="72" />
+                                    <ColumnDefinition Width="26" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="GPU 最高溫" Style="{StaticResource FieldLabelStyle}" />
+                                <TextBox Grid.Column="1"
+                                         Text="{Binding GpuMaxTempC, UpdateSourceTrigger=LostFocus}"
+                                         FontFamily="{StaticResource MonoFontFamily}"
+                                         HorizontalContentAlignment="Right" />
+                                <TextBlock Grid.Column="2"
+                                           Text="°C"
+                                           Style="{StaticResource FieldLabelStyle}"
+                                           HorizontalAlignment="Right" />
+                            </Grid>
+                            <Grid Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="72" />
+                                    <ColumnDefinition Width="26" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="SSD 最高溫" Style="{StaticResource FieldLabelStyle}" />
+                                <TextBox Grid.Column="1"
+                                         Text="{Binding SsdMaxTempC, UpdateSourceTrigger=LostFocus}"
+                                         FontFamily="{StaticResource MonoFontFamily}"
+                                         HorizontalContentAlignment="Right" />
+                                <TextBlock Grid.Column="2"
+                                           Text="°C"
+                                           Style="{StaticResource FieldLabelStyle}"
+                                           HorizontalAlignment="Right" />
+                            </Grid>
+                            <Grid Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="72" />
+                                    <ColumnDefinition Width="26" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="HDD 最高溫" Style="{StaticResource FieldLabelStyle}" />
+                                <TextBox Grid.Column="1"
+                                         Text="{Binding HddMaxTempC, UpdateSourceTrigger=LostFocus}"
+                                         FontFamily="{StaticResource MonoFontFamily}"
+                                         HorizontalContentAlignment="Right" />
+                                <TextBlock Grid.Column="2"
+                                           Text="°C"
+                                           Style="{StaticResource FieldLabelStyle}"
+                                           HorizontalAlignment="Right" />
+                            </Grid>
+                            <CheckBox Content="磁碟 (SSD/HDD) 過熱或異常時自動停止"
+                                      IsChecked="{Binding ProtectSsd}"
+                                      FontSize="12" />
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <!-- Start / Stop Footer -->
+                    <Border Grid.Row="1"
+                            BorderBrush="{StaticResource BorderBrushSubtle}"
+                            BorderThickness="0,1,0,0"
+                            Padding="16,12">
+                        <Button Content="{Binding StartStopButtonText}"
+                                Style="{StaticResource PrimaryButtonStyle}"
+                                Command="{Binding StartStopCommand}"
+                                HorizontalAlignment="Stretch" />
+                    </Border>
+                </Grid>
+            </Border>
+
+            <!-- RIGHT MONITORING PANEL -->
+            <Grid Grid.Column="2">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <!-- Sensor Warning Banner -->
+                <Border Grid.Row="0"
+                        Visibility="{Binding ShowTempWarningBanner, Converter={StaticResource BoolToVis}}"
+                        Background="{StaticResource WarningSubtleBrush}"
+                        BorderBrush="{StaticResource WarningBorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        Padding="12,9"
+                        Margin="0,0,0,12">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="⚠"
+                                   Foreground="{StaticResource WarningBrush}"
+                                   FontSize="14"
+                                   FontWeight="Bold"
+                                   VerticalAlignment="Center"
+                                   Margin="0,0,8,0" />
+                        <TextBlock Text="{Binding TempWarningMessage}"
+                                   Foreground="#FCD34D"
+                                   FontSize="12.5"
+                                   TextWrapping="Wrap"
+                                   VerticalAlignment="Center" />
+                    </StackPanel>
+                </Border>
+
+                <!-- 3 Hardware Stat Cards -->
+                <UniformGrid Grid.Row="1" Columns="3" Margin="0,0,0,14">
+                    <!-- CPU CARD -->
+                    <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,6,0">
+                        <StackPanel>
+                            <Grid>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Border Width="4" Height="14"
+                                            CornerRadius="2"
+                                            Background="{StaticResource CpuAccentBrush}"
+                                            Margin="0,0,7,0" />
+                                    <TextBlock Text="CPU"
+                                               Foreground="{StaticResource CpuAccentBrush}"
+                                               FontSize="13"
+                                               FontWeight="Bold" />
+                                </StackPanel>
+                                <TextBlock Text="{Binding CpuPeakTempDisplay}"
+                                           HorizontalAlignment="Right"
+                                           VerticalAlignment="Center"
+                                           FontFamily="{StaticResource MonoFontFamily}"
+                                           FontSize="11"
+                                           Foreground="{StaticResource TextSecondaryBrush}" />
+                            </Grid>
+
+                            <TextBlock Text="{Binding CpuName}"
+                                       Foreground="{StaticResource TextMutedBrush}"
+                                       FontSize="11"
+                                       TextTrimming="CharacterEllipsis"
+                                       Margin="0,4,0,8"
+                                       ToolTip="{Binding CpuName}" />
+
+                            <TextBlock Text="{Binding CpuTempDisplay}"
+                                       FontFamily="{StaticResource MonoFontFamily}"
+                                       FontSize="30"
+                                       FontWeight="Bold"
+                                       Foreground="{Binding CpuTempAvailable, Converter={StaticResource TempAvailToBrush}}"
+                                       Margin="0,0,0,8" />
+
+                            <Grid Margin="0,0,0,4">
+                                <TextBlock Text="使用率" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" />
+                                <TextBlock Text="{Binding CpuUsageDisplay}"
+                                           HorizontalAlignment="Right"
+                                           FontFamily="{StaticResource MonoFontFamily}"
+                                           FontSize="11.5"
+                                           FontWeight="SemiBold"
+                                           Foreground="{StaticResource TextPrimaryBrush}" />
+                            </Grid>
+                            <ProgressBar Minimum="0" Maximum="100"
+                                         Value="{Binding CpuUsagePercent, Mode=OneWay}"
+                                         Foreground="{StaticResource CpuAccentBrush}"
+                                         Margin="0,0,0,10" />
+
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock Text="時脈" FontSize="10.5" Foreground="{StaticResource TextMutedBrush}" />
+                                    <TextBlock Text="{Binding CpuClockDisplay}"
+                                               FontFamily="{StaticResource MonoFontFamily}"
+                                               FontSize="12.5"
+                                               Foreground="{StaticResource TextPrimaryBrush}" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1">
+                                    <TextBlock Text="功耗" FontSize="10.5" Foreground="{StaticResource TextMutedBrush}" />
+                                    <TextBlock Text="{Binding CpuPowerDisplay}"
+                                               FontFamily="{StaticResource MonoFontFamily}"
+                                               FontSize="12.5"
+                                               Foreground="{StaticResource TextPrimaryBrush}" />
+                                </StackPanel>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- GPU CARD -->
+                    <Border Style="{StaticResource CardBorderStyle}" Margin="3,0,3,0">
+                        <StackPanel>
+                            <Grid>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Border Width="4" Height="14"
+                                            CornerRadius="2"
+                                            Background="{StaticResource GpuAccentBrush}"
+                                            Margin="0,0,7,0" />
+                                    <TextBlock Text="GPU"
+                                               Foreground="{StaticResource GpuAccentBrush}"
+                                               FontSize="13"
+                                               FontWeight="Bold" />
+                                </StackPanel>
+                                <TextBlock Text="{Binding GpuPeakTempDisplay}"
+                                           HorizontalAlignment="Right"
+                                           VerticalAlignment="Center"
+                                           FontFamily="{StaticResource MonoFontFamily}"
+                                           FontSize="11"
+                                           Foreground="{StaticResource TextSecondaryBrush}" />
+                            </Grid>
+
+                            <TextBlock Text="{Binding GpuName}"
+                                       Foreground="{StaticResource TextMutedBrush}"
+                                       FontSize="11"
+                                       TextTrimming="CharacterEllipsis"
+                                       Margin="0,4,0,8"
+                                       ToolTip="{Binding GpuName}" />
+
+                            <TextBlock Text="{Binding GpuTempDisplay}"
+                                       FontFamily="{StaticResource MonoFontFamily}"
+                                       FontSize="30"
+                                       FontWeight="Bold"
+                                       Foreground="{Binding GpuTempAvailable, Converter={StaticResource TempAvailToBrush}}"
+                                       Margin="0,0,0,8" />
+
+                            <Grid Margin="0,0,0,4">
+                                <TextBlock Text="使用率" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" />
+                                <TextBlock Text="{Binding GpuUsageDisplay}"
+                                           HorizontalAlignment="Right"
+                                           FontFamily="{StaticResource MonoFontFamily}"
+                                           FontSize="11.5"
+                                           FontWeight="SemiBold"
+                                           Foreground="{StaticResource TextPrimaryBrush}" />
+                            </Grid>
+                            <ProgressBar Minimum="0" Maximum="100"
+                                         Value="{Binding GpuUsagePercent, Mode=OneWay}"
+                                         Foreground="{StaticResource GpuAccentBrush}"
+                                         Margin="0,0,0,10" />
+
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock Text="時脈" FontSize="10.5" Foreground="{StaticResource TextMutedBrush}" />
+                                    <TextBlock Text="{Binding GpuClockDisplay}"
+                                               FontFamily="{StaticResource MonoFontFamily}"
+                                               FontSize="12.5"
+                                               Foreground="{StaticResource TextPrimaryBrush}" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1">
+                                    <TextBlock Text="功耗" FontSize="10.5" Foreground="{StaticResource TextMutedBrush}" />
+                                    <TextBlock Text="{Binding GpuPowerDisplay}"
+                                               FontFamily="{StaticResource MonoFontFamily}"
+                                               FontSize="12.5"
+                                               Foreground="{StaticResource TextPrimaryBrush}" />
+                                </StackPanel>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- RAM CARD -->
+                    <Border Style="{StaticResource CardBorderStyle}" Margin="6,0,0,0">
+                        <StackPanel>
+                            <Grid>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Border Width="4" Height="14"
+                                            CornerRadius="2"
+                                            Background="{StaticResource RamAccentBrush}"
+                                            Margin="0,0,7,0" />
+                                    <TextBlock Text="RAM"
+                                               Foreground="{StaticResource RamAccentBrush}"
+                                               FontSize="13"
+                                               FontWeight="Bold" />
+                                </StackPanel>
+                                <TextBlock Text="{Binding RamAvailableDisplay}"
+                                           HorizontalAlignment="Right"
+                                           VerticalAlignment="Center"
+                                           FontFamily="{StaticResource MonoFontFamily}"
+                                           FontSize="11"
+                                           Foreground="{StaticResource TextSecondaryBrush}" />
+                            </Grid>
+
+                            <TextBlock Text="系統實體記憶體"
+                                       Foreground="{StaticResource TextMutedBrush}"
+                                       FontSize="11"
+                                       Margin="0,4,0,8" />
+
+                            <TextBlock Text="{Binding RamUsageDisplay}"
+                                       FontFamily="{StaticResource MonoFontFamily}"
+                                       FontSize="22"
+                                       FontWeight="Bold"
+                                       Foreground="{StaticResource TextPrimaryBrush}"
+                                       Margin="0,6,0,12" />
+
+                            <Grid Margin="0,0,0,4">
+                                <TextBlock Text="使用率" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" />
+                                <TextBlock Text="{Binding RamUsagePercentDisplay}"
+                                           HorizontalAlignment="Right"
+                                           FontFamily="{StaticResource MonoFontFamily}"
+                                           FontSize="11.5"
+                                           FontWeight="SemiBold"
+                                           Foreground="{StaticResource TextPrimaryBrush}" />
+                            </Grid>
+                            <ProgressBar Minimum="0" Maximum="100"
+                                         Value="{Binding RamUsagePercent, Mode=OneWay}"
+                                         Foreground="{StaticResource RamAccentBrush}"
+                                         Margin="0,0,0,10" />
+
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock Text="錯誤次數" FontSize="10.5" Foreground="{StaticResource TextMutedBrush}" />
+                                    <TextBlock Text="{Binding RamErrorCount}"
+                                               FontFamily="{StaticResource MonoFontFamily}"
+                                               FontSize="14"
+                                               FontWeight="Bold"
+                                               Foreground="{Binding RamErrorCount, Converter={StaticResource RamErrorToBrush}}" />
+                                </StackPanel>
+                                <TextBlock Grid.Column="1"
+                                           Text="{Binding RamStatusText}"
+                                           Foreground="{StaticResource TextMutedBrush}"
+                                           FontSize="10.5"
+                                           MaxWidth="115"
+                                           TextTrimming="CharacterEllipsis"
+                                           VerticalAlignment="Bottom"
+                                           ToolTip="{Binding RamStatusText}" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                </UniformGrid>
+
+                <!-- SSD HEALTH MONITORING CARD -->
+                <Border Grid.Row="2" Style="{StaticResource CardBorderStyle}" Padding="14,11" Margin="0,0,0,14">
+                    <StackPanel>
+                        <!-- Header Row -->
+                        <Grid Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0">
+                                <Border Width="4" Height="14"
+                                        CornerRadius="2"
+                                        Background="{Binding SelectedDriveMediaKind, Converter={StaticResource MediaKindToBrush}}"
+                                        Margin="0,0,7,0" />
+                                <TextBlock Text="磁碟健康檢測 (SSD / HDD)"
+                                           Foreground="{StaticResource TextPrimaryBrush}"
+                                           FontSize="13"
+                                           FontWeight="Bold"
+                                           VerticalAlignment="Center" />
+                                <Border Background="{Binding SelectedDriveMediaKind, Converter={StaticResource MediaKindToBg}}"
+                                        BorderBrush="{Binding SelectedDriveMediaKind, Converter={StaticResource MediaKindToBrush}}"
+                                        BorderThickness="1"
+                                        CornerRadius="5"
+                                        Padding="7,1"
+                                        Margin="8,0,0,0"
+                                        VerticalAlignment="Center"
+                                        Visibility="{Binding HasSsds, Converter={StaticResource BoolToVis}}">
+                                    <TextBlock Text="{Binding SelectedDriveTypeBadge}"
+                                               Foreground="{Binding SelectedDriveMediaKind, Converter={StaticResource MediaKindToBrush}}"
+                                               FontSize="10.5"
+                                               FontWeight="Bold" />
+                                </Border>
+                            </StackPanel>
+
+                            <ComboBox Grid.Column="1"
+                                      ItemsSource="{Binding AvailableSsds}"
+                                      SelectedItem="{Binding SelectedSsd}"
+                                      DisplayMemberPath="DisplayName"
+                                      MaxWidth="360"
+                                      HorizontalAlignment="Left"
+                                      Visibility="{Binding HasSsds, Converter={StaticResource BoolToVis}}"
+                                      Padding="8,3"
+                                      FontSize="12" />
+
+                            <TextBlock Grid.Column="1"
+                                       Text="{Binding SsdModelDisplay}"
+                                       Foreground="{StaticResource TextMutedBrush}"
+                                       FontSize="12"
+                                       VerticalAlignment="Center"
+                                       Visibility="{Binding HasSsds, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}" />
+
+                            <Border Grid.Column="2"
+                                    Background="{Binding SsdHealthStatus, Converter={StaticResource SsdHealthToBg}}"
+                                    BorderBrush="{Binding SsdHealthStatus, Converter={StaticResource SsdHealthToBrush}}"
+                                    BorderThickness="1"
+                                    CornerRadius="10"
+                                    Padding="10,2"
+                                    Margin="10,0,8,0"
+                                    VerticalAlignment="Center">
+                                <TextBlock Text="{Binding SsdHealthBadgeText}"
+                                           Foreground="{Binding SsdHealthStatus, Converter={StaticResource SsdHealthToBrush}}"
+                                           FontSize="11.5"
+                                           FontWeight="SemiBold" />
+                            </Border>
+
+                            <Button Grid.Column="3"
+                                    Content="立即檢測"
+                                    Style="{StaticResource SecondaryButtonStyle}"
+                                    Command="{Binding RefreshSsdHealthCommand}"
+                                    Padding="10,4"
+                                    FontSize="12"
+                                    VerticalAlignment="Center" />
+                        </Grid>
+
+                        <!-- 6-Column Metrics Row -->
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="1*" />
+                                <ColumnDefinition Width="1.25*" />
+                                <ColumnDefinition Width="1*" />
+                                <ColumnDefinition Width="1*" />
+                                <ColumnDefinition Width="0.95*" />
+                                <ColumnDefinition Width="1.55*" />
+                            </Grid.ColumnDefinitions>
+
+                            <!-- Temp -->
+                            <StackPanel Grid.Column="0" Margin="0,0,8,0">
+                                <TextBlock Text="溫度" FontSize="10.5" Foreground="{StaticResource TextMutedBrush}" />
+                                <TextBlock Text="{Binding SsdTempDisplay}"
+                                           FontFamily="{StaticResource MonoFontFamily}"
+                                           FontSize="15"
+                                           FontWeight="Bold"
+                                           Foreground="{Binding SsdTempAvailable, Converter={StaticResource TempAvailToBrush}}" />
+                                <TextBlock Text="{Binding SsdPeakTempDisplay}"
+                                           FontFamily="{StaticResource MonoFontFamily}"
+                                           FontSize="10.5"
+                                           Foreground="{StaticResource TextSecondaryBrush}" />
+                            </StackPanel>
+
+                            <!-- Adaptive Metric 2 (SSD Life / HDD Bad Sectors) -->
+                            <StackPanel Grid.Column="1" Margin="0,0,12,0">
+                                <Grid>
+                                    <TextBlock Text="{Binding DriveMetric2Label}" FontSize="10.5" Foreground="{StaticResource TextMutedBrush}" />
+                                    <TextBlock Text="{Binding DriveMetric2Value}"
+                                               HorizontalAlignment="Right"
+                                               FontFamily="{StaticResource MonoFontFamily}"
+                                               FontSize="11.5"
+                                               FontWeight="SemiBold"
+                                               TextTrimming="CharacterEllipsis"
+                                               ToolTip="{Binding DriveMetric2Value}">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding DriveMetric2IsAlert}" Value="True">
+                                                        <Setter Property="Foreground" Value="{StaticResource WarningBrush}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </Grid>
+                                <ProgressBar Minimum="0" Maximum="100"
+                                             Value="{Binding SsdRemainingLifePercent, Mode=OneWay}"
+                                             Foreground="{StaticResource SsdAccentBrush}"
+                                             Height="7"
+                                             Margin="0,6,0,0"
+                                             Visibility="{Binding ShowLifeProgressBar, Converter={StaticResource BoolToVis}}" />
+                            </StackPanel>
+
+                            <!-- Adaptive Metric 3 (SSD TBW / HDD Start-Stop Cycles) -->
+                            <StackPanel Grid.Column="2" Margin="0,0,8,0">
+                                <TextBlock Text="{Binding DriveMetric3Label}" FontSize="10.5" Foreground="{StaticResource TextMutedBrush}" />
+                                <TextBlock Text="{Binding DriveMetric3Value}"
+                                           FontFamily="{StaticResource MonoFontFamily}"
+                                           FontSize="13.5"
+                                           FontWeight="SemiBold"
+                                           Foreground="{StaticResource TextPrimaryBrush}"
+                                           Margin="0,2,0,0" />
+                            </StackPanel>
+
+                            <!-- Power-On Hours -->
+                            <StackPanel Grid.Column="3" Margin="0,0,8,0">
+                                <TextBlock Text="通電時間" FontSize="10.5" Foreground="{StaticResource TextMutedBrush}" />
+                                <TextBlock Text="{Binding SsdPowerOnHoursDisplay}"
+                                           FontFamily="{StaticResource MonoFontFamily}"
+                                           FontSize="13.5"
+                                           FontWeight="SemiBold"
+                                           Foreground="{StaticResource TextPrimaryBrush}"
+                                           Margin="0,2,0,0" />
+                            </StackPanel>
+
+                            <!-- Media/IO Errors -->
+                            <StackPanel Grid.Column="4" Margin="0,0,8,0">
+                                <TextBlock Text="媒體/讀寫錯誤" FontSize="10.5" Foreground="{StaticResource TextMutedBrush}" />
+                                <TextBlock Text="{Binding SsdErrorCountDisplay}"
+                                           FontFamily="{StaticResource MonoFontFamily}"
+                                           FontSize="14"
+                                           FontWeight="Bold"
+                                           Foreground="{Binding SsdErrorCount, Converter={StaticResource SsdErrorToBrush}}"
+                                           Margin="0,2,0,0" />
+                            </StackPanel>
+
+                            <!-- Diagnostic Summary -->
+                            <StackPanel Grid.Column="5">
+                                <TextBlock Text="診斷狀態" FontSize="10.5" Foreground="{StaticResource TextMutedBrush}" />
+                                <TextBlock Text="{Binding SsdHealthSummary}"
+                                           FontSize="12"
+                                           FontWeight="SemiBold"
+                                           Foreground="{Binding SsdHealthStatus, Converter={StaticResource SsdHealthToBrush}}"
+                                           TextTrimming="CharacterEllipsis"
+                                           ToolTip="{Binding SsdHealthSummary}"
+                                           Margin="0,2,0,0" />
+                                <TextBlock Text="{Binding SsdBusCapacityDisplay}"
+                                           FontSize="10.5"
+                                           Foreground="{StaticResource TextMutedBrush}"
+                                           TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                        </Grid>
+
+                        <!-- Multi-SSD / Health Warning Strip -->
+                        <Border Visibility="{Binding HasAnySsdWarning, Converter={StaticResource BoolToVis}}"
+                                Background="{StaticResource WarningSubtleBrush}"
+                                BorderBrush="{StaticResource WarningBorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="6"
+                                Padding="10,5"
+                                Margin="0,8,0,0">
+                            <TextBlock Text="{Binding SsdGlobalWarningText}"
+                                       Foreground="#FCD34D"
+                                       FontSize="11.5"
+                                       TextWrapping="Wrap" />
+                        </Border>
+                    </StackPanel>
+                </Border>
+
+                <!-- REAL-TIME 60s ROLLING CHART CARD -->
+                <Border Grid.Row="3" Style="{StaticResource CardBorderStyle}" Padding="16,14">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+
+                        <Grid Grid.Row="0" Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="即時曲線（最近 60 秒）"
+                                           FontSize="13.5"
+                                           FontWeight="SemiBold"
+                                           Foreground="{StaticResource TextPrimaryBrush}"
+                                           VerticalAlignment="Center"
+                                           Margin="0,0,16,0" />
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Ellipse Width="8" Height="8" Fill="{StaticResource CpuAccentBrush}" Margin="0,0,5,0" />
+                                    <TextBlock Text="CPU" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,12,0" />
+                                    <Ellipse Width="8" Height="8" Fill="{StaticResource GpuAccentBrush}" Margin="0,0,5,0" />
+                                    <TextBlock Text="GPU" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" />
+                                </StackPanel>
+                            </StackPanel>
+
+                            <!-- Chart Mode Segmented Switch -->
+                            <Border Grid.Column="2"
+                                    Background="{StaticResource BgControlBrush}"
+                                    BorderBrush="{StaticResource BorderBrushDefault}"
+                                    BorderThickness="1"
+                                    CornerRadius="7"
+                                    Padding="2">
+                                <StackPanel Orientation="Horizontal">
+                                    <RadioButton Content="溫度 (°C)"
+                                                 GroupName="ChartMode"
+                                                 Style="{StaticResource ChartModeRadioStyle}"
+                                                 IsChecked="{Binding IsTemperatureChart}"
+                                                 Command="{Binding SelectTemperatureChartCommand}" />
+                                    <RadioButton Content="使用率 (%)"
+                                                 GroupName="ChartMode"
+                                                 Style="{StaticResource ChartModeRadioStyle}"
+                                                 IsChecked="{Binding IsUsageChart}"
+                                                 Command="{Binding SelectUsageChartCommand}" />
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+
+                        <lvc:CartesianChart Grid.Row="1"
+                                            Series="{Binding ChartSeries}"
+                                            XAxes="{Binding XAxes}"
+                                            YAxes="{Binding YAxes}"
+                                            AnimationsSpeed="00:00:00"
+                                            LegendPosition="Hidden"
+                                            Background="Transparent" />
+                    </Grid>
+                </Border>
+            </Grid>
+        </Grid>
+
+        <!-- BOTTOM FOOTER BAR -->
+        <Border Grid.Row="2"
+                Background="#0B0E14"
+                BorderBrush="#21262D"
+                BorderThickness="0,1,0,0"
+                Padding="16,5">
+            <Grid>
+                <TextBlock Text="{Binding AuthorCredit}"
+                           Foreground="{StaticResource TextSecondaryBrush}"
+                           FontSize="11.5"
+                           FontWeight="SemiBold"
+                           HorizontalAlignment="Left"
+                           VerticalAlignment="Center" />
+
+                <StackPanel Orientation="Horizontal"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Center">
+                    <TextBlock Text="{Binding AppVersionText}"
+                               Foreground="{StaticResource TextMutedBrush}"
+                               FontFamily="{StaticResource MonoFontFamily}"
+                               FontSize="11"
+                               VerticalAlignment="Center"
+                               Margin="0,0,12,0" />
+                    <Button Content="{Binding GitHubUrl}"
+                            Command="{Binding OpenGitHubCommand}"
+                            ToolTip="點擊前往 GitHub 專案頁面"
+                            Cursor="Hand"
+                            VerticalAlignment="Center">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <TextBlock x:Name="ghText"
+                                           Text="{TemplateBinding Content}"
+                                           Foreground="{StaticResource TextMutedBrush}"
+                                           FontFamily="{StaticResource MonoFontFamily}"
+                                           FontSize="11" />
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="ghText" Property="Foreground" Value="{StaticResource CpuAccentBrush}" />
+                                        <Setter TargetName="ghText" Property="TextDecorations" Value="Underline" />
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                    </Button>
+                </StackPanel>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>
